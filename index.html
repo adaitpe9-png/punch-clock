@@ -241,12 +241,12 @@ function fmtTime(t) {
   return s.slice(0, 5);
 }
 
-// 工時換算規則：不滿 20 分捨去；20~44 分算 0.5；45 分以上進位
+// 工時換算規則：0~19 分捨去；20~49 分算 0.5；50 分以上進位
 function roundHours(totalMin) {
   var h = Math.floor(totalMin / 60);
   var m = totalMin % 60;
   if (m < 20) return h;
-  if (m < 45) return h + 0.5;
+  if (m < 50) return h + 0.5;
   return h + 1;
 }
 
