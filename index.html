@@ -241,13 +241,33 @@ function fmtTime(t) {
   return s.slice(0, 5);
 }
 
+// 工時換算規則：不滿 20 分捨去；20~44 分算 0.5；45 分以上進位
+function roundHours(totalMin) {
+  var h = Math.floor(totalMin / 60);
+  var m = totalMin % 60;
+  if (m < 20) return h;
+  if (m < 45) return h + 0.5;
+  return h + 1;
+}
+
+// 顯示用：整數不帶小數（7），半小時帶一位（7.5）
+function fmtH(h) {
+  h = Number(h);
+  if (isNaN(h)) return '0';
+  return Number.isInteger(h) ? String(h) : h.toFixed(1);
+}
+
+function toMin(t) {
+  var s = fmtTime(t); // 統一成 HH:MM，ISO 格式也能處理
+  if (s === '--:--') return NaN;
+  var p = s.split(':');
+  return Number(p[0]) * 60 + Number(p[1]);
+}
+
 function diffH(inT, outT) {
-  try {
-    const base = todayStr();
-    const h = (new Date(base + ' ' + outT) - new Date(base + ' ' + inT)) / 3600000;
-    if (h < 0) return 0; // 沒有跨夜班：異常一律不計入
-    return h;
-  } catch(e) { return 0; }
+  var a = toMin(inT), b = toMin(outT);
+  if (isNaN(a) || isNaN(b) || b <= a) return 0; // 沒有跨夜班：異常一律不計入
+  return roundHours(b - a);
 }
 // ---- 時鐘 ----
 setInterval(function() {
@@ -547,16 +567,19 @@ async function cancelManualPunchOut() {
 async function completePunchOut(result) {
   // 先採用已確認成功的結果；後續讀取失敗不代表下班失敗。
   hasOpenShift = false;
+  var shownH = null;
   for (var i = (todayCache || []).length - 1; i >= 0; i--) {
     if (!todayCache[i].outTime) {
       if (result.inTime) todayCache[i].inTime = result.inTime;
       todayCache[i].outTime = result.outTime;
-      todayCache[i].hours = result.hours;
+      shownH = diffH(todayCache[i].inTime, result.outTime); // 套用前台同一套工時規則
+      todayCache[i].hours = shownH;
       break;
     }
   }
+  if (shownH === null) shownH = result.hours; // 找不到對應記錄（例如跨夜班）時沿用後端回傳值
   renderStatus();
-  showMsg('✓ 下班打卡成功！工時 '+result.hours+' 小時'+(result.manualInTime ? '\n補填的上班時間已標黃，待管理員核對。' : ''), 'ok');
+  showMsg('✓ 下班打卡成功！工時 '+fmtH(shownH)+' 小時'+(result.manualInTime ? '\n補填的上班時間已標黃，待管理員核對。' : ''), 'ok');
   await refreshAfterCompletedPunch('下班');
 }
 
@@ -650,7 +673,7 @@ function renderStatus() {
   for (var j = 0; j < records.length; j++) {
     if (records[j].outTime && records[j].inTime) th += diffH(records[j].inTime, records[j].outTime);
   }
-  document.getElementById('t-hrs').textContent = th.toFixed(1) + ' h';
+  document.getElementById('t-hrs').textContent = fmtH(th) + ' h';
 }
 
 // ---- 渲染歷史記錄 ----
@@ -667,14 +690,14 @@ function renderHistory(records) {
     }
   }
   document.getElementById('s-days').textContent = days;
-  document.getElementById('s-hrs').textContent = mh.toFixed(1);
+  document.getElementById('s-hrs').textContent = fmtH(mh);
 
   var list = document.getElementById('rlist');
   if (!records.length) { list.innerHTML = '<div style="text-align:center;color:#9CA3AF;font-size:13px;padding:12px">尚無記錄</div>'; return; }
   var html = '';
   for (var k = 0; k < records.length; k++) {
     var rec = records[k];
-    var hrs = (rec.outTime && rec.inTime) ? diffH(rec.inTime, rec.outTime).toFixed(1)+' h' : '--';
+    var hrs = (rec.outTime && rec.inTime) ? fmtH(diffH(rec.inTime, rec.outTime))+' h' : '--';
     var bc = rec.outTime ? 'done' : 'working';
     var bt = rec.outTime ? '完成' : '上班中';
     var storeTag = rec.store ? '<span style="font-size:10px;background:#EAF2FF;color:#1A73E8;padding:2px 8px;border-radius:20px;font-weight:600;margin-left:6px">📍'+rec.store+'</span>' : '';
